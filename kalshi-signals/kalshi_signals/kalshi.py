@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 REST_BASE = "https://api.elections.kalshi.com/trade-api/v2"
 WS_URL = "wss://api.elections.kalshi.com/trade-api/ws/v2"
 WS_PATH = "/trade-api/ws/v2"
-SERIES = {"BTC": "KXBTC15M", "ETH": "KXETH15M"}
+SERIES = {"BTC": "KXBTC15M", "ETH": "KXETH15M", "SOL": "KXSOL15M"}
 
 
 def iso_to_epoch(s: str | None) -> float | None:

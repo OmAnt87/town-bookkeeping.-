@@ -1,7 +1,7 @@
 # kalshi-signals
 
-A real-time signal scanner for Kalshi's **15-minute BTC and ETH "price up?" markets**
-(`KXBTC15M`, `KXETH15M`).
+A real-time signal scanner and walk-forward backtester for Kalshi's **15-minute
+SOL, BTC and ETH "price up?" markets** (`KXSOL15M`, `KXBTC15M`, `KXETH15M`).
 
 **Signal-only:** it never places orders. It shows alerts and keeps a paper-trade
 scoreboard so you can test whether the signals are any good before you risk money.
@@ -62,8 +62,8 @@ export TELEGRAM_CHAT_ID="..."
 ## Run
 
 ```bash
-python -m kalshi_signals.main                      # BTC + ETH, default thresholds
-python -m kalshi_signals.main --assets BTC --min-edge 0.06
+python -m kalshi_signals.main                      # SOL + BTC + ETH, default thresholds
+python -m kalshi_signals.main --assets SOL --min-edge 0.06
 python -m kalshi_signals.main --help               # all knobs
 ```
 
@@ -74,7 +74,48 @@ BTC 11:24 | spot 60,489.26 vs 60,462.45 | vol 34% basis +1.20 | fair 0.615 bid 0
 >>> SIGNAL  BTC BUY YES @ $0.540 | fair 0.601 | edge +4.1c after 2c fee | spot 60,486.06 vs strike 60,462.45 | 11:26 left | KXBTC15M-...
 ```
 
-## Check whether it works before trading
+## Backtest (run this first)
+
+```bash
+python -m kalshi_signals.backtest                        # SOL primary (45 days), BTC/ETH (21 days)
+python -m kalshi_signals.backtest --days-primary 60 --days-other 30
+```
+
+The backtest replays real history:
+- every settled Kalshi market, with its 1-minute bid/ask candles;
+- Coinbase 1-minute spot prices.
+
+At each minute of each window, it makes the same decision as the live scanner,
+using shared code, and fills at **ask + 1¢ slippage + taker fee**, at most one entry
+per side per market. The data is cached in `data/cache/`, so reruns are instant.
+
+**Anti-overfitting protocol** (built into the script, not optional):
+
+1. **No fitted parameters.** The pricing model fits nothing to outcomes. Volatility
+   and the BRTI basis are estimated online from *past* prices only. The volatility
+   half-life (30 minutes), probability clamp and basis smoothing are constants in
+   `model.py`, fixed up front and shared with the live scanner. Don't tune them on
+   backtest results.
+2. **One knob, a small pre-declared grid.** `--min-edge` is chosen from 0.02, 0.04,
+   0.06 and 0.08 using **only the first 60% of SOL's history**, in time order.
+3. **Frozen evaluation.** That choice is frozen and evaluated once on SOL's untouched
+   last 40%, and on BTC and ETH, which are never used for tuning.
+4. **Honest uncertainty.** P&L confidence intervals bootstrap over *markets*, because
+   trades in the same window are correlated.
+5. **Market comparison.** A Brier-score comparison checks whether the model forecasts
+   outcomes better than Kalshi's own mid-price. If it doesn't, any "edge" is
+   adverse selection: you're trading against people who know more.
+
+If you change the model after looking at test results, the test period is no longer
+out-of-sample. Judge the change on fresh data, either by waiting for new days or by
+paper-trading live.
+
+Backtest limits:
+- 1-minute granularity, so the backtest can't see sub-minute moves or the final-minute averaging.
+- Coinbase only (live averages Coinbase and Kraken).
+- Fills assume the quoted ask was available in size.
+
+## Check it live before trading
 
 Everything is logged to `data/`:
 

@@ -11,15 +11,15 @@ from collections import deque
 import httpx
 import websockets
 
-from .model import EwmaVol
+from .model import BASIS_ALPHA, VOL_FLOOR_ANNUAL, VOL_HALFLIFE_SECS, EwmaVol
 
 log = logging.getLogger(__name__)
 
 COINBASE_WS = "wss://ws-feed.exchange.coinbase.com"
 COINBASE_REST = "https://api.exchange.coinbase.com"
 KRAKEN_WS = "wss://ws.kraken.com/v2"
-COINBASE_IDS = {"BTC": "BTC-USD", "ETH": "ETH-USD"}
-KRAKEN_IDS = {"BTC": "BTC/USD", "ETH": "ETH/USD"}
+COINBASE_IDS = {"BTC": "BTC-USD", "ETH": "ETH-USD", "SOL": "SOL-USD"}
+KRAKEN_IDS = {"BTC": "BTC/USD", "ETH": "ETH/USD", "SOL": "SOL/USD"}
 
 
 class SpotBook:
@@ -29,8 +29,8 @@ class SpotBook:
         self,
         assets: list[str],
         stale_secs: float = 5.0,
-        vol_halflife: float = 600.0,
-        vol_floor_annual: float = 0.15,
+        vol_halflife: float = VOL_HALFLIFE_SECS,
+        vol_floor_annual: float = VOL_FLOOR_ANNUAL,
         vol_sample_secs: int = 5,
         history_secs: int = 3600,
     ):
@@ -101,7 +101,7 @@ class SpotBook:
             return None
         obs = brti_avg - ours
         n = self.basis_obs[asset]
-        self.basis[asset] = obs if n == 0 else 0.7 * self.basis[asset] + 0.3 * obs
+        self.basis[asset] = obs if n == 0 else (1 - BASIS_ALPHA) * self.basis[asset] + BASIS_ALPHA * obs
         self.basis_obs[asset] = n + 1
         return obs
 

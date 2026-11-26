@@ -4,6 +4,12 @@ from __future__ import annotations
 import math
 
 SECONDS_PER_YEAR = 365.0 * 24 * 3600
+
+# Fixed a priori and shared by live and backtest. Deliberately NOT tuned on results.
+VOL_HALFLIFE_SECS = 1800.0   # EWMA half-life for realized volatility
+VOL_FLOOR_ANNUAL = 0.15
+BASIS_ALPHA = 0.3            # weight on each new proxy-vs-index basis observation
+PROB_CLAMP = 0.97
 _SQRT2 = math.sqrt(2.0)
 
 
@@ -61,7 +67,7 @@ def per_sec_to_annual(sigma_per_sec: float) -> float:
 class EwmaVol:
     """Exponentially weighted realized volatility from log returns of any spacing."""
 
-    def __init__(self, halflife_secs: float = 600.0, floor_annual: float = 0.15):
+    def __init__(self, halflife_secs: float = VOL_HALFLIFE_SECS, floor_annual: float = VOL_FLOOR_ANNUAL):
         self.halflife = halflife_secs
         self.floor = annual_to_per_sec(floor_annual)
         self.var_per_sec: float | None = None

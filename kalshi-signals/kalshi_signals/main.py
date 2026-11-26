@@ -13,15 +13,15 @@ from .alerts import Alerter
 from .engine import Engine, EngineConfig, Evaluation
 from .kalshi import SERIES, KalshiRest, KalshiWs, Market, Signer, parse_market
 from .ledger import Ledger
-from .model import per_sec_to_annual
+from .model import PROB_CLAMP, VOL_FLOOR_ANNUAL, VOL_HALFLIFE_SECS, per_sec_to_annual
 from .spot import SpotBook, coinbase_feed, kraken_feed, sampler
 
 log = logging.getLogger("kalshi_signals")
 
 
 def parse_args(argv=None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Signal-only scanner for Kalshi 15-min BTC/ETH up/down markets.")
-    p.add_argument("--assets", nargs="+", default=["BTC", "ETH"], choices=list(SERIES))
+    p = argparse.ArgumentParser(description="Signal-only scanner for Kalshi 15-min BTC/ETH/SOL up/down markets.")
+    p.add_argument("--assets", nargs="+", default=["BTC", "ETH", "SOL"], choices=list(SERIES))
     p.add_argument("--min-edge", type=float, default=0.04, help="required edge after fees, dollars/contract")
     p.add_argument("--min-price", type=float, default=0.05)
     p.add_argument("--max-price", type=float, default=0.95)
@@ -30,9 +30,9 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--cooldown", type=float, default=60)
     p.add_argument("--max-entries", type=int, default=2, help="max signals per market per side")
     p.add_argument("--fee-rate", type=float, default=0.07)
-    p.add_argument("--prob-clamp", type=float, default=0.97)
-    p.add_argument("--vol-halflife", type=float, default=600, help="seconds")
-    p.add_argument("--vol-floor", type=float, default=0.15, help="annualized")
+    p.add_argument("--prob-clamp", type=float, default=PROB_CLAMP)
+    p.add_argument("--vol-halflife", type=float, default=VOL_HALFLIFE_SECS, help="seconds")
+    p.add_argument("--vol-floor", type=float, default=VOL_FLOOR_ANNUAL, help="annualized")
     p.add_argument("--poll", type=float, default=1.0, help="REST poll interval when no API key (seconds)")
     p.add_argument("--status-every", type=float, default=10, help="status print interval (seconds)")
     p.add_argument("--data-dir", default="data")

@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass, field
 
 from .kalshi import Market
-from .model import prob_avg_at_least, taker_fee
+from .model import PROB_CLAMP, prob_avg_at_least, taker_fee
 from .spot import SpotBook
 
 
@@ -19,7 +19,7 @@ class EngineConfig:
     window: float = 60.0            # settlement averaging window (seconds)
     fee_rate: float = 0.07
     contracts: int = 1
-    prob_clamp: float = 0.97        # model fair is clamped to [1-c, c]
+    prob_clamp: float = PROB_CLAMP  # model fair is clamped to [1-c, c]
     cooldown_secs: float = 60.0     # per market+side
     max_entries_per_side: int = 2   # per market
     max_quote_age: float = 5.0
@@ -59,6 +59,29 @@ class Signal:
     ts: float = field(default_factory=time.time)
 
 
+def clamp_prob(p: float, c: float) -> float:
+    return min(max(p, 1 - c), c)
+
+
+def side_edges(fair_yes: float, yes_bid: float | None, yes_ask: float | None, cfg: EngineConfig,
+               slippage: float = 0.0) -> list[tuple[str, float, float, float, float]]:
+    """(side, price, side_fair, edge, fee) for YES and NO, with price = ask + slippage."""
+    out = []
+    if yes_ask is not None:
+        price = min(yes_ask + slippage, 1.0)
+        fee = taker_fee(price, cfg.contracts, cfg.fee_rate)
+        out.append(("yes", price, fair_yes, fair_yes - price - fee, fee))
+    if yes_bid is not None:
+        price = min(round(1.0 - yes_bid, 4) + slippage, 1.0)
+        fee = taker_fee(price, cfg.contracts, cfg.fee_rate)
+        out.append(("no", price, 1 - fair_yes, (1 - fair_yes) - price - fee, fee))
+    return out
+
+
+def passes(price: float, edge: float, cfg: EngineConfig) -> bool:
+    return edge >= cfg.min_edge and cfg.min_price <= price <= cfg.max_price
+
+
 class Engine:
     def __init__(self, cfg: EngineConfig, spot: SpotBook):
         self.cfg = cfg
@@ -91,8 +114,7 @@ class Engine:
             known = None if raw is None else raw + self.spot.basis[m.asset]
         p_above = prob_avg_at_least(m.strike, s, ev.secs_left, sigma, self.cfg.window, known)
         p_yes = p_above if m.strike_type in ("greater", "greater_or_equal") else 1.0 - p_above
-        c = self.cfg.prob_clamp
-        p_yes = min(max(p_yes, 1 - c), c)
+        p_yes = clamp_prob(p_yes, self.cfg.prob_clamp)
         ev.fair_yes = p_yes
         return p_yes, ev
 
@@ -103,16 +125,10 @@ class Engine:
             return ev, []
         cfg = self.cfg
         signals: list[Signal] = []
-        candidates = []
-        if m.yes_ask is not None:
-            fee = taker_fee(m.yes_ask, cfg.contracts, cfg.fee_rate)
-            ev.edge_yes = fair - m.yes_ask - fee
-            candidates.append(("yes", m.yes_ask, fair, ev.edge_yes, fee, m.yes_ask_size))
-        if m.yes_bid is not None:
-            no_ask = round(1.0 - m.yes_bid, 4)
-            fee = taker_fee(no_ask, cfg.contracts, cfg.fee_rate)
-            ev.edge_no = (1 - fair) - no_ask - fee
-            candidates.append(("no", no_ask, 1 - fair, ev.edge_no, fee, m.yes_bid_size))
+        sizes = {"yes": m.yes_ask_size, "no": m.yes_bid_size}
+        candidates = side_edges(fair, m.yes_bid, m.yes_ask, cfg)
+        for side, _, _, edge, _ in candidates:
+            setattr(ev, f"edge_{side}", edge)
 
         if not (cfg.min_secs_left <= ev.secs_left <= cfg.max_secs_left):
             ev.skip_reason = "outside time window"
@@ -121,8 +137,9 @@ class Engine:
             ev.skip_reason = "stale quote"
             return ev, []
 
-        for side, price, side_fair, edge, fee, size in candidates:
-            if edge < cfg.min_edge or not (cfg.min_price <= price <= cfg.max_price):
+        for side, price, side_fair, edge, fee in candidates:
+            size = sizes[side]
+            if not passes(price, edge, cfg):
                 continue
             if size is not None and size <= 0:
                 continue
