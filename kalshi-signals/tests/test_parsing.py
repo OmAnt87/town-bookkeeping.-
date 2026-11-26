@@ -72,3 +72,12 @@ def test_ledger_settles_paper_trades(tmp_path):
     assert [r["pnl"] for r in rows] == [0.58, -0.32]
     assert "2 trades" in led.summary()
     assert (tmp_path / "paper_trades.csv").read_text().count("\n") == 3
+
+
+def test_ledger_reloads_unsettled_signals(tmp_path):
+    led = Ledger(tmp_path)
+    led.record_signal(Signal("A", "BTC", "yes", 0.40, 0.55, 0.13, 0.02, 10, 300, 100.5, 100.0, ts=1.0))
+    led.record_signal(Signal("B", "ETH", "no", 0.30, 0.45, 0.13, 0.02, None, 200, 100.5, 100.0, ts=2.0))
+    led.settle("A", "BTC", 0, 100.0, 100.4, "yes")
+    again = Ledger(tmp_path)
+    assert list(again.open) == ["B"] and again.open["B"][0].price == 0.30

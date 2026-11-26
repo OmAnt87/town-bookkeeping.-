@@ -46,6 +46,26 @@ class Ledger:
         self.trades = _Csv(d / "paper_trades.csv", TRADE_FIELDS)
         self.open: dict[str, list[Signal]] = {}
         self.score = Score()
+        self._reload_open(d)
+
+    def _reload_open(self, d: Path) -> None:
+        """Restore signals that were logged but never settled (e.g. after a restart)."""
+        sig_path, trade_path = d / "signals.csv", d / "paper_trades.csv"
+        if not sig_path.exists():
+            return
+        key = lambda r: (r["ticker"], r["side"], str(round(float(r["ts"]), 3)))  # noqa: E731
+        done = set()
+        if trade_path.exists():
+            with trade_path.open() as f:
+                done = {key(r) for r in csv.DictReader(f)}
+        with sig_path.open() as f:
+            for r in csv.DictReader(f):
+                if key(r) in done:
+                    continue
+                num = lambda k: float(r[k]) if r.get(k) not in (None, "") else None  # noqa: E731
+                s = Signal(r["ticker"], r["asset"], r["side"], num("price"), num("fair"), num("edge"), num("fee"),
+                           num("size_available"), num("secs_left"), num("spot"), num("strike"), num("ts"))
+                self.open.setdefault(s.ticker, []).append(s)
 
     def log_tick(self, ev: Evaluation, basis: float) -> None:
         row = asdict(ev)

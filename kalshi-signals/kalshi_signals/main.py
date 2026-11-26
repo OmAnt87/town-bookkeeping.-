@@ -235,6 +235,12 @@ class App:
         mode = "WebSocket (authenticated)" if self.ws else f"REST polling every {self.args.poll}s (no API key set)"
         print(f"kalshi-signals | SIGNAL-ONLY, no orders are placed | Kalshi data: {mode}", flush=True)
         await self.spot.seed_vol_from_candles(self.client)
+        for t, sigs in list(self.ledger.open.items()):  # resume settling signals from a previous run
+            try:
+                self.pending[t] = parse_market(await self.rest.market(t), sigs[0].asset)
+                print(f"resuming {len(sigs)} unsettled paper signal(s) on {t}", flush=True)
+            except Exception as e:  # noqa: BLE001
+                log.warning("could not resume %s: %s", t, e)
         tasks = [coinbase_feed(self.spot), kraken_feed(self.spot), sampler(self.spot),
                  self.discovery_loop(), self.settlement_loop(), self.engine_loop()]
         if self.ws:
